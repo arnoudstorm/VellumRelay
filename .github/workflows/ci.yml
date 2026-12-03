@@ -1,0 +1,32 @@
+name: Windows validation
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build Windows x64 sources
+        shell: powershell
+        run: ./scripts/build.ps1
+      - name: Supervisor and launcher validation
+        shell: powershell
+        run: ./scripts/test.ps1
+      - name: Verify setup and portable packages in a fresh runner
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'nsis-3.13.zip'
+          $tools = Join-Path $env:RUNNER_TEMP 'nsis'
+          Invoke-WebRequest 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip' -OutFile $archive -UseBasicParsing
+          if ((Get-FileHash $archive).Hash -ne 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8') { throw 'NSIS checksum mismatch.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $tools
+          $compiler = (Get-ChildItem $tools -Recurse -Filter makensis.exe | Where-Object DirectoryName -notlike '*Bin' | Select-Object -First 1).FullName
+          ./scripts/package.ps1 -MakeNsis $compiler
+          ./scripts/test-package.ps1
